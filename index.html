@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ember: Obsidian Protocol LOS Simulator</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 40px 20px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #fafafa;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 40px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            max-width: 800px;
+            width: 100%;
+        }
+        
+        h1 {
+            color: #1a1a1a;
+            margin: 0 0 12px 0;
+            font-size: 24px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+        }
+        
+        .info {
+            color: #666;
+            margin-bottom: 24px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 24px;
+            margin-bottom: 20px;
+            align-items: center;
+        }
+        
+        .map-selector {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .map-selector label {
+            font-weight: 500;
+            color: #333;
+            font-size: 14px;
+        }
+        
+        .map-selector select {
+            padding: 8px 12px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+            background: white;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            color: #333;
+        }
+        
+        .map-selector select:hover {
+            border-color: #999;
+        }
+        
+        .map-selector select:focus {
+            outline: none;
+            border-color: #666;
+            box-shadow: 0 0 0 3px rgba(0,0,0,0.05);
+        }
+
+        .smoke-button {
+            padding: 8px 16px;
+			width: 200px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+            background: white;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            color: #333;
+            font-weight: 500;
+        }
+
+        .smoke-button:hover {
+            border-color: #999;
+            background: #f8f8f8;
+        }
+
+        .smoke-button.active {
+            background: #374151;
+            color: white;
+            border-color: #374151;
+        }
+        
+        .legend {
+            display: flex;
+            gap: 24px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            font-size: 13px;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #555;
+        }
+        
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border: 1px solid #ddd;
+            border-radius: 2px;
+        }
+        
+        canvas {
+            border: 1px solid #e0e0e0;
+            cursor: crosshair;
+            display: block;
+            margin: 0 auto;
+            background: white;
+        }
+        
+        .stats {
+            margin-top: 20px;
+            padding: 12px 16px;
+            background: #f8f8f8;
+            border-radius: 4px;
+            font-size: 13px;
+            color: #555;
+            border: 1px solid #e8e8e8;
+        }
+        
+        .debug {
+            margin-top: 12px;
+            padding: 12px 16px;
+            background: #fffbf0;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #666;
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+            border: 1px solid #f0e8d0;
+        }
+        
+        .hint {
+            margin-top: 12px;
+            font-size: 12px;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Ember: Obsidian Protocol LOS Simulator</h1>
+        <div class="info">
+            Click any tile to calculate line of sight. The algorithm uses a 3×3 subgrid per tile
+            with non-permissive obstacle checking (no edge/corner grazing allowed).
+        </div>
+        <div class="controls">
+            <div class="map-selector">
+                <label for="mapSelect">Map:</label>
+                <select id="mapSelect">
+                    <option value="hotspot">Hotspot</option>
+                    <option value="crossroads">Crossroads</option>
+                    <option value="alley">Alley</option>
+                </select>
+            </div>
+            <button id="smokeButton" class="smoke-button">Place Smoke Grenade</button>
+        </div>
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background: #3a3a3a;"></div>
+                <span>Full Obstacle (3×3)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #7a7a7a;"></div>
+                <span>Partial Obstacle (3×1)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #b4b4b4;"></div>
+                <span>Smoke Grenade (3×3)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #4ade80;"></div>
+                <span>Visible Tile</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #fb923c;"></div>
+                <span>Origin Tile</span>
+            </div>
+        </div>
+        <canvas id="gameCanvas" width="600" height="600"></canvas>
+        <div class="stats" id="stats">Click a tile to see visibility statistics</div>
+        <div class="debug" id="debug" style="display: none;"></div>
+        <div class="hint">Click selected tile to deselect</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const statsDiv = document.getElementById('stats');
+        const debugDiv = document.getElementById('debug');
+        const mapSelect = document.getElementById('mapSelect');
+        const smokeButton = document.getElementById('smokeButton');
+        
+        const GRID_SIZE = 12;
+        const CELL_SIZE = canvas.width / GRID_SIZE;
+        const SUBGRID_SIZE = 3;
+        const SUBCELL_SIZE = CELL_SIZE / SUBGRID_SIZE;
+        
+        // Subgrid representation: [y][x] = true if blocked
+        const subgrid = Array(GRID_SIZE * SUBGRID_SIZE).fill(null)
+            .map(() => Array(GRID_SIZE * SUBGRID_SIZE).fill(false));
+        
+        let originTile = null;
+        let visibleTiles = new Set();
+        let debugMode = false;
+        let currentMap = 'hotspot';
+        let smokeMode = false;
+        let smokeGrenades = new Set();
+        
+        // Map configurations
+        const maps = {
+            hotspot: {
+                name: 'Hotspot',
+                topFullObstacles: [
+                    {x: 7, y: 2},
+                    {x: 7, y: 3},
+                    {x: 8, y: 4}
+                ],
+                topPartialObstacles: [
+                    {x: 10, y: 2, type: 'h', position: 'bottom'},
+                    {x: 2, y: 4, type: 'h', position: 'top'},
+                    {x: 5, y: 4, type: 'h', position: 'top'}
+                ]
+            },
+            crossroads: {
+                name: 'Crossroads',
+                topFullObstacles: [
+                    {x: 3, y: 4},
+                    {x: 4, y: 4},
+					{x: 8, y: 3}
+                ],
+                topPartialObstacles: [
+                    {x: 1, y: 4, type: 'h', position: 'bottom'},
+                    {x: 2, y: 4, type: 'h', position: 'bottom'},  // FIXED: changed from 'top' to 'bottom'
+                    {x: 8, y: 2, type: 'v', position: 'left'}
+                ]
+            },
+			alley: {
+                name: 'Alley',
+                topFullObstacles: [
+                    {x: 6, y: 4},
+                    {x: 8, y: 4},
+                    {x: 7, y: 5}
+                ],
+                topPartialObstacles: [
+                    {x: 0, y: 4, type: 'h', position: 'top'},
+                    {x: 4, y: 4, type: 'h', position: 'top'},  // FIXED: changed from 'top' to 'bottom'
+                    {x: 5, y: 2, type: 'h', position: 'bottom'}
+                ]
+            }
+        };
+        
+        // Define obstacles based on selected map
+        function initializeObstacles() {
+            const mapConfig = maps[currentMap];
+            
+            // Clear the subgrid first
+            for (let y = 0; y < subgrid.length; y++) {
+                for (let x = 0; x < subgrid[0].length; x++) {
+                    subgrid[y][x] = false;
+                }
+            }
+            
+            // TOP HALF
+            // Place full obstacles
+            mapConfig.topFullObstacles.forEach(obs => {
+                for (let dy = 0; dy < SUBGRID_SIZE; dy++) {
+                    for (let dx = 0; dx < SUBGRID_SIZE; dx++) {
+                        const sy = obs.y * SUBGRID_SIZE + dy;
+                        const sx = obs.x * SUBGRID_SIZE + dx;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                }
+            });
+            
+            // Place partial obstacles
+            mapConfig.topPartialObstacles.forEach(obs => {
+                if (obs.type === 'h') {
+                    // Horizontal strip
+                    let row;
+                    if (obs.position === 'top') {
+                        row = 0;  // Top row of the tile
+                    } else if (obs.position === 'bottom') {
+                        row = 2;  // Bottom row of the tile
+                    } else {
+                        row = 1;  // Middle row (default)
+                    }
+                    
+                    for (let dx = 0; dx < SUBGRID_SIZE; dx++) {
+                        const sy = obs.y * SUBGRID_SIZE + row;
+                        const sx = obs.x * SUBGRID_SIZE + dx;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                } else if (obs.type === 'v') {
+                    // Vertical strip
+                    let col;
+                    if (obs.position === 'left') {
+                        col = 0;  // Left column of the tile
+                    } else if (obs.position === 'right') {
+                        col = 2;  // Right column of the tile
+                    } else {
+                        col = 1;  // Middle column (default)
+                    }
+                    
+                    for (let dy = 0; dy < SUBGRID_SIZE; dy++) {
+                        const sy = obs.y * SUBGRID_SIZE + dy;
+                        const sx = obs.x * SUBGRID_SIZE + col;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                }
+            });
+            
+            // BOTTOM HALF - Point symmetry
+            // Full obstacles - point symmetric
+            mapConfig.topFullObstacles.forEach(obs => {
+                // Point symmetric position: (11-x, 11-y)
+                const symX = 11 - obs.x;
+                const symY = 11 - obs.y;
+                
+                for (let dy = 0; dy < SUBGRID_SIZE; dy++) {
+                    for (let dx = 0; dx < SUBGRID_SIZE; dx++) {
+                        const sy = symY * SUBGRID_SIZE + dy;
+                        const sx = symX * SUBGRID_SIZE + dx;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                }
+            });
+            
+            // Partial obstacles - point symmetric
+            mapConfig.topPartialObstacles.forEach(obs => {
+                // Point symmetric position
+                const symX = 11 - obs.x;
+                const symY = 11 - obs.y;
+                
+                if (obs.type === 'h') {
+                    // For point symmetry, top becomes bottom and vice versa
+                    let row;
+                    if (obs.position === 'top') {
+                        row = 2;  // Top in original becomes bottom in symmetric
+                    } else if (obs.position === 'bottom') {
+                        row = 0;  // Bottom in original becomes top in symmetric
+                    } else {
+                        row = 1;  // Middle stays middle
+                    }
+                    
+                    for (let dx = 0; dx < SUBGRID_SIZE; dx++) {
+                        const sy = symY * SUBGRID_SIZE + row;
+                        const sx = symX * SUBGRID_SIZE + dx;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                } else if (obs.type === 'v') {
+                    // For point symmetry, left becomes right and vice versa
+                    let col;
+                    if (obs.position === 'left') {
+                        col = 2;  // Left in original becomes right in symmetric
+                    } else if (obs.position === 'right') {
+                        col = 0;  // Right in original becomes left in symmetric
+                    } else {
+                        col = 1;  // Middle stays middle
+                    }
+                    
+                    for (let dy = 0; dy < SUBGRID_SIZE; dy++) {
+                        const sy = symY * SUBGRID_SIZE + dy;
+                        const sx = symX * SUBGRID_SIZE + col;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                }
+            });
+
+            // Place smoke grenades
+            smokeGrenades.forEach(grenade => {
+                const [x, y] = grenade.split(',').map(Number);
+                for (let dy = 0; dy < SUBGRID_SIZE; dy++) {
+                    for (let dx = 0; dx < SUBGRID_SIZE; dx++) {
+                        const sy = y * SUBGRID_SIZE + dy;
+                        const sx = x * SUBGRID_SIZE + dx;
+                        if (sy < subgrid.length && sx < subgrid[0].length) {
+                            subgrid[sy][sx] = true;
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Get candidate points for a tile
+        function getCandidatePoints(tileX, tileY) {
+            const points = [];
+            const x0 = tileX * CELL_SIZE;
+            const y0 = tileY * CELL_SIZE;
+
+            // Generate 4x4 lattice of points from the 3x3 subgrid
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 4; j++) {
+                    const x = x0 + (i * CELL_SIZE) / 3;
+                    const y = y0 + (j * CELL_SIZE) / 3;
+                    points.push({x: x, y: y});
+                }
+            }
+
+            return points;
+        }
+        
+        // Proper supercover line algorithm with non-permissive rules
+        function traceLine(p1, p2) {
+            // Convert continuous coordinates to subgrid coordinates
+            const x0_cont = p1.x / SUBCELL_SIZE;
+            const y0_cont = p1.y / SUBCELL_SIZE;
+            const x1_cont = p2.x / SUBCELL_SIZE;
+            const y1_cont = p2.y / SUBCELL_SIZE;
+            
+            // Calculate the actual line equation: ax + by + c = 0
+            const dx = x1_cont - x0_cont;
+            const dy = y1_cont - y0_cont;
+            const a = -dy;
+            const b = dx;
+            const c = dy * x0_cont - dx * y0_cont;
+            
+            // Find bounding box
+            const minX = Math.floor(Math.min(x0_cont, x1_cont));
+            const maxX = Math.floor(Math.max(x0_cont, x1_cont));
+            const minY = Math.floor(Math.min(y0_cont, y1_cont));
+            const maxY = Math.floor(Math.max(y0_cont, y1_cont));
+            
+            // Check all cells in bounding box that the line actually passes through
+            for (let y = minY; y <= maxY; y++) {
+                for (let x = minX; x <= maxX; x++) {
+                    // Check if this cell is intersected by the line
+                    // A cell is intersected if the line passes through it
+                    // We check the four corners of the cell
+                    const corners = [
+                        {x: x, y: y},
+                        {x: x + 1, y: y},
+                        {x: x, y: y + 1},
+                        {x: x + 1, y: y + 1}
+                    ];
+                    
+                    // Calculate signed distances from line for each corner
+                    const distances = corners.map(corner => 
+                        a * corner.x + b * corner.y + c
+                    );
+                    
+                    // Check if line passes through cell
+                    const minDist = Math.min(...distances);
+                    const maxDist = Math.max(...distances);
+                    
+                    // Line passes through cell if corners are on opposite sides
+                    // OR if line touches the cell (distance = 0 for non-permissive)
+                    if (minDist <= 0 && maxDist >= 0) {
+                        // For non-permissive checking, if the line exactly touches
+                        // a corner or edge (distance = 0), we need to check adjacent cells
+                        
+                        // Check if this subcell is blocked
+                        if (x >= 0 && x < subgrid[0].length && 
+                            y >= 0 && y < subgrid.length) {
+                            if (subgrid[y][x]) {
+                                return false;
+                            }
+                        }
+                        
+                        // If line exactly passes through a corner, check adjacent cells
+                        const epsilon = 0.00001;
+                        for (let i = 0; i < corners.length; i++) {
+                            if (Math.abs(distances[i]) < epsilon) {
+                                // Line passes through this corner
+                                const corner = corners[i];
+                                
+                                // Check all four cells adjacent to this corner
+                                const adjacentCells = [
+                                    {x: corner.x - 1, y: corner.y - 1},
+                                    {x: corner.x, y: corner.y - 1},
+                                    {x: corner.x - 1, y: corner.y},
+                                    {x: corner.x, y: corner.y}
+                                ];
+                                
+                                for (const cell of adjacentCells) {
+                                    if (cell.x >= 0 && cell.x < subgrid[0].length &&
+                                        cell.y >= 0 && cell.y < subgrid.length) {
+                                        if (subgrid[cell.y][cell.x]) {
+                                            return false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            return true;
+        }
+        
+        // Check if tile B is visible from tile A
+        function hasLineOfSight(tileA, tileB) {
+            const pointsA = getCandidatePoints(tileA.x, tileA.y);
+            const pointsB = getCandidatePoints(tileB.x, tileB.y);
+            
+            // Test all candidate ray pairs
+            for (const pA of pointsA) {
+                for (const pB of pointsB) {
+                    if (traceLine(pA, pB)) {
+                        return true;
+                    }
+                }
+            }
+            
+            return false;
+        }
+        
+        // Calculate visible tiles from origin
+        function calculateVisibility() {
+            visibleTiles.clear();
+            if (!originTile) return;
+            
+            let debugInfo = `Map: ${maps[currentMap].name}\n`;
+            debugInfo += `Testing visibility from (${originTile.x}, ${originTile.y}):\n`;
+            
+            for (let y = 0; y < GRID_SIZE; y++) {
+                for (let x = 0; x < GRID_SIZE; x++) {
+                    if (x === originTile.x && y === originTile.y) {
+                        visibleTiles.add(`${x},${y}`);
+                        continue;
+                    }
+                    
+                    const isVisible = hasLineOfSight(originTile, {x, y});
+                    if (isVisible) {
+                        visibleTiles.add(`${x},${y}`);
+                    }
+                }
+            }
+            
+            // Update stats
+            const totalTiles = GRID_SIZE * GRID_SIZE;
+            const visibleCount = visibleTiles.size;
+            const blockedCount = totalTiles - visibleCount;
+            const percentage = ((visibleCount / totalTiles) * 100).toFixed(1);
+            
+            statsDiv.innerHTML = `
+                <strong>Map:</strong> ${maps[currentMap].name} | 
+                <strong>Origin:</strong> (${originTile.x}, ${originTile.y}) | 
+                <strong>Visible:</strong> ${visibleCount}/${totalTiles} tiles (${percentage}%) | 
+                <strong>Blocked:</strong> ${blockedCount} tiles
+            `;
+            
+            if (debugMode) {
+                debugDiv.style.display = 'block';
+                debugDiv.textContent = debugInfo;
+            }
+        }
+        
+        // Draw the grid
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw grid lines
+            ctx.strokeStyle = '#e5e5e5';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= GRID_SIZE; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * CELL_SIZE, 0);
+                ctx.lineTo(i * CELL_SIZE, canvas.height);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(0, i * CELL_SIZE);
+                ctx.lineTo(canvas.width, i * CELL_SIZE);
+                ctx.stroke();
+            }
+            
+            // Draw finer subgrid lines
+            ctx.strokeStyle = '#f5f5f5';
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i <= GRID_SIZE * SUBGRID_SIZE; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * SUBCELL_SIZE, 0);
+                ctx.lineTo(i * SUBCELL_SIZE, canvas.height);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(0, i * SUBCELL_SIZE);
+                ctx.lineTo(canvas.width, i * SUBCELL_SIZE);
+                ctx.stroke();
+            }
+            
+            // Draw subgrid obstacles
+            for (let sy = 0; sy < subgrid.length; sy++) {
+                for (let sx = 0; sx < subgrid[0].length; sx++) {
+                    if (subgrid[sy][sx]) {
+                        const x = sx * SUBCELL_SIZE;
+                        const y = sy * SUBCELL_SIZE;
+                        
+                        // Determine if it's part of a smoke grenade, full obstacle, or partial obstacle
+                        const tileX = Math.floor(sx / SUBGRID_SIZE);
+                        const tileY = Math.floor(sy / SUBGRID_SIZE);
+                        const tileKey = `${tileX},${tileY}`;
+
+                        if (smokeGrenades.has(tileKey)) {
+                            // Smoke grenade - darker gray
+                            ctx.fillStyle = '#b4b4b4';
+                        } else {
+                            // Check if it's a full or partial obstacle
+                            let isFull = true;
+
+                            for (let dy = 0; dy < SUBGRID_SIZE && isFull; dy++) {
+                                for (let dx = 0; dx < SUBGRID_SIZE && isFull; dx++) {
+                                    const checkY = tileY * SUBGRID_SIZE + dy;
+                                    const checkX = tileX * SUBGRID_SIZE + dx;
+                                    if (checkY >= subgrid.length || checkX >= subgrid[0].length ||
+                                        !subgrid[checkY][checkX]) {
+                                        isFull = false;
+                                    }
+                                }
+                            }
+
+                            ctx.fillStyle = isFull ? '#3a3a3a' : '#7a7a7a';
+                        }
+                        ctx.fillRect(x, y, SUBCELL_SIZE, SUBCELL_SIZE);
+                    }
+                }
+            }
+            
+            // Highlight visible tiles
+            if (originTile) {
+                visibleTiles.forEach(key => {
+                    const [x, y] = key.split(',').map(Number);
+                    if (x === originTile.x && y === originTile.y) {
+                        ctx.fillStyle = 'rgba(251, 146, 60, 0.3)';
+                    } else {
+                        ctx.fillStyle = 'rgba(74, 222, 128, 0.25)';
+                    }
+                    ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                });
+                
+                // Draw origin marker
+                ctx.strokeStyle = '#fb923c';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(
+                    originTile.x * CELL_SIZE + 2,
+                    originTile.y * CELL_SIZE + 2,
+                    CELL_SIZE - 4,
+                    CELL_SIZE - 4
+                );
+            }
+            
+            // Draw coordinate labels
+            ctx.fillStyle = '#999';
+            ctx.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (let y = 0; y < GRID_SIZE; y++) {
+                for (let x = 0; x < GRID_SIZE; x++) {
+                    const centerX = x * CELL_SIZE + CELL_SIZE / 2;
+                    const centerY = y * CELL_SIZE + CELL_SIZE / 2;
+                    
+                    // Check if this tile has any obstacle
+                    let hasObstacle = false;
+                    for (let dy = 0; dy < SUBGRID_SIZE && !hasObstacle; dy++) {
+                        for (let dx = 0; dx < SUBGRID_SIZE && !hasObstacle; dx++) {
+                            if (subgrid[y * SUBGRID_SIZE + dy][x * SUBGRID_SIZE + dx]) {
+                                hasObstacle = true;
+                            }
+                        }
+                    }
+                    
+                    if (!hasObstacle) {
+                        ctx.fillStyle = '#bbb';
+                        ctx.fillText(`${x},${y}`, centerX, centerY);
+                    }
+                }
+            }
+        }
+        
+        // Handle map selection
+        mapSelect.addEventListener('change', (e) => {
+            currentMap = e.target.value;
+            originTile = null;
+            visibleTiles.clear();
+            smokeGrenades.clear(); // Clear smoke grenades when changing maps
+            initializeObstacles();
+            draw();
+            statsDiv.innerHTML = `Click a tile to see visibility statistics`;
+        });
+
+        // Handle smoke grenade button
+        smokeButton.addEventListener('click', () => {
+            smokeMode = !smokeMode;
+            smokeButton.classList.toggle('active', smokeMode);
+            smokeButton.textContent = smokeMode ? 'Stop Placing' : 'Place Smoke Grenade';
+
+            // Update hint text
+            const hintDiv = document.querySelector('.hint');
+            if (smokeMode) {
+                hintDiv.textContent = 'Click tiles to place/remove smoke grenades';
+            } else {
+                hintDiv.textContent = 'Click selected tile to deselect';
+            }
+        });
+        
+        // Handle clicks
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.floor((e.clientX - rect.left) / CELL_SIZE);
+            const y = Math.floor((e.clientY - rect.top) / CELL_SIZE);
+
+            if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE) {
+                if (smokeMode) {
+                    // Smoke grenade mode
+                    const grenadeKey = `${x},${y}`;
+                    if (smokeGrenades.has(grenadeKey)) {
+                        // Remove smoke grenade
+                        smokeGrenades.delete(grenadeKey);
+                    } else {
+                        // Add smoke grenade
+                        smokeGrenades.add(grenadeKey);
+                    }
+
+                    // Reinitialize obstacles to include/exclude the smoke grenade
+                    initializeObstacles();
+
+                    // Recalculate visibility if there's an origin tile
+                    if (originTile) {
+                        calculateVisibility();
+                    }
+                } else {
+                    // Normal selection mode
+                    // Toggle selection if clicking the same tile
+                    if (originTile && originTile.x === x && originTile.y === y) {
+                        originTile = null;
+                        visibleTiles.clear();
+                        statsDiv.innerHTML = `Click a tile to see visibility statistics`;
+                    } else {
+                        originTile = {x, y};
+                        calculateVisibility();
+                    }
+                }
+                draw();
+            }
+        });
+        
+       
+        // Initialize
+        initializeObstacles();
+        draw();
+    </script>
+</body>
+</html>
